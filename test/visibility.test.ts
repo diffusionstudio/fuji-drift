@@ -61,3 +61,7 @@ test('each facade uses its own pane mask and shares the existing reflection prob
   for (const shader of shaders) assert.equal(shader.uniforms.street, surroundings)
   assert.equal(new Set(shaders.map(shader => shader.fragmentShader)).size, panels.length)
 })
+
+test('Three still computes flat normals with the expression materials.ts guards against NaN', () => {
+  assert.ok(T.ShaderChunk.normal_fragment_begin.includes('cross( fdx, fdy )'))
+})

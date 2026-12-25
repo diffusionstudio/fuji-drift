@@ -779,6 +779,10 @@ soil.onBeforeCompile=shader=>{
     diffuseColor.rgb *= mix(earth*vec3(1.63,2.1,2.47),greens*vec3(2.4,3.8,5.1),aerial);
   `)
 }
+// Slivers can have parallel derivatives. Fall back to facing the camera, as normalize(0) is NaN.
+T.ShaderChunk.normal_fragment_begin = T.ShaderChunk.normal_fragment_begin.replace(
+  'cross( fdx, fdy )', 'cross( fdx, fdy ) + vec3( 0., 0., 1e-12 )'
+)
 export const boulder = new T.MeshLambertMaterial({ map: stone, flatShading: true })
 export const tsuta = paint('tsuta', 1, 4)
 export const ajisai = paint('ajisai', 1, 4)
