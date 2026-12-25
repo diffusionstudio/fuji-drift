@@ -28,6 +28,8 @@ Finish a full clockwise lap from your chosen start within 10 minutes. The first 
 
 **Time Attack** ranks your fastest lap, with drift points breaking ties. A lap without points enters Time Attack only.
 
+If multiple drivers finish with identical points, drift distance and lap time, they share one rank. The public board shows one name for that result. Your personal best still shows your own name.
+
 Laps post automatically under a generated public name. Open **Leaderboard** on the map, select the pencil beside your name and choose **Save** to update both boards. The server replays your inputs to verify each lap and keeps your best result per board. A browser cookie identifies the driver, so clearing cookies or switching devices starts a new driver.
 
 ## Development

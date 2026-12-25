@@ -137,6 +137,57 @@ test('public boards retain independent personal bests and ignore client scores',
   assert.ok(!JSON.stringify(drift).includes(cookie.split('=')[1]))
 })
 
+test('a replay posted by another driver shares one place without changing personal bests', async () => {
+  const db = localDatabase()
+  const url = 'https://test.invalid/api/leaderboard'
+  const { recording } = simulate(15)
+  async function submit(name: string) {
+    const response = await leaderboard(new Request(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, recording })
+    }), db)
+    assert.equal(response.status, 200)
+    return response.headers.get('set-cookie')!.split(';')[0]
+  }
+  const first = await submit('First')
+  const second = await submit('Second')
+  for (const board of ['time', 'drift']) {
+    for (const cookie of [first, second]) {
+      const request = new Request(url + '?board=' + board, { headers: { cookie } })
+      const { top, best }: Standings = await (await leaderboard(request, db)).json()
+      assert.equal(top.length, 1)
+      assert.equal(top[0].name, 'First')
+      assert.equal(top[0].mine, Number(cookie === first))
+      assert.equal(best?.name, cookie === first ? 'First' : 'Second')
+      assert.equal(best?.rank, 1)
+      assert.equal(best?.mine, 1)
+      assert.ok(!JSON.stringify({ top, best }).includes(cookie.split('=')[1]))
+    }
+  }
+})
+
+test('existing copies collapse before the top 100 cutoff and distinct laps keep their places', async () => {
+  const db = localDatabase()
+  const player = crypto.randomUUID()
+  function row(name: string, points: number, distance: number, ms: number, id = crypto.randomUUID()) {
+    return db.prepare('INSERT INTO best_laps(player, board, name, points, distance, ms) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(id, 'drift', name, points, distance, ms)
+  }
+  await db.batch([
+    ...Array.from({ length: 120 }, (_, i) => row('Driver' + i, 82864, 2611, 260158)),
+    row('OtherDistance', 82864, 2612, 260158),
+    row('OtherTime', 82864, 2611, 260166),
+    ...Array.from({ length: 97 }, (_, i) => row('Racer' + i, 82863 - i, 2611, 260158)),
+    row('Mine', 100, 10, 300000, player)
+  ])
+  const request = new Request('https://test.invalid/api/leaderboard', { headers: { cookie: 'fuji_driver=' + player } })
+  const { top, best }: Standings = await (await leaderboard(request, db)).json()
+  assert.deepEqual(top.map(entry => entry.rank), Array.from({ length: 100 }, (_, i) => i + 1))
+  assert.deepEqual(top.slice(0, 4).map(entry => entry.name), ['Driver0', 'OtherDistance', 'OtherTime', 'Racer0'])
+  assert.equal(top.at(-1)?.name, 'Racer96')
+  assert.equal(best?.rank, 101)
+})
+
 test('flying laps use the prior verified crossing and a rename follows both bests', async () => {
   const db = localDatabase()
   const url = 'https://test.invalid/api/leaderboard'

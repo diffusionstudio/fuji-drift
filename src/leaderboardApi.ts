@@ -2,7 +2,7 @@ import { verifyLap, type Board, type Entry, type Run, type Crossing } from './co
 
 interface Statement {
   bind(...args: (string | number)[]): Statement
-  all(): Promise<{ results: Entry[] }>
+  all<T>(): Promise<{ results: T[] }>
   first<T>(): Promise<T | null>
 }
 export interface Database {
@@ -43,12 +43,25 @@ export async function leaderboard(request: Request, db: Database) {
     const board = url.searchParams.get('board') ?? 'drift'
     if (board !== 'drift' && board !== 'time') return error('Unknown leaderboard.')
     const order = board === 'drift' ? 'points DESC, ms' : 'ms, points DESC'
-    const { results } = await db.prepare(`WITH ranked AS (
-        SELECT name, points, distance, ms, player = ? AS mine,
-          ROW_NUMBER() OVER (ORDER BY ${order}, rowid) AS rank
+    // A verified lap can be submitted under many driver cookies. Give each
+    // distinct result one place, but keep the caller's own name on their best.
+    const { results } = await db.prepare(`WITH laps AS (
+        SELECT rowid, name, points, distance, ms, player = ? AS mine,
+          MIN(rowid) OVER (PARTITION BY points, distance, ms) AS first_id
         FROM best_laps WHERE board = ?
-      ) SELECT * FROM ranked WHERE rank <= 100 OR mine ORDER BY rank`).bind(player ?? '', board).all()
-    return Response.json({ top: results.slice(0, 100), best: results.find(row => row.mine) }, { headers })
+      ), ranked AS (
+        SELECT name, points, distance, ms, mine, rowid = first_id AS representative,
+          DENSE_RANK() OVER (ORDER BY ${order}, first_id) AS rank
+        FROM laps
+      ) SELECT * FROM ranked WHERE (representative AND rank <= 100) OR mine ORDER BY rank`)
+      .bind(player ?? '', board).all<Entry & { representative: number }>()
+    const top: Entry[] = []
+    let best: Entry | undefined
+    for (const { representative, ...entry } of results) {
+      if (representative && entry.rank <= 100) top.push(entry)
+      if (entry.mine) best = entry
+    }
+    return Response.json({ top, best }, { headers })
   }
 
   if (request.method !== 'POST' && request.method !== 'PATCH') return error('Unsupported method.', 405)
